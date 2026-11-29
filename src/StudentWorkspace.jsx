@@ -161,23 +161,35 @@ function StudentWorkspace({ student, onLogout }) {
   }
 
   async function speak(text) {
-    if (!("speechSynthesis" in window)) {
+    const synthesis = window.speechSynthesis;
+    const UtteranceConstructor = window.SpeechSynthesisUtterance;
+    if (!synthesis || typeof synthesis.speak !== "function" || typeof UtteranceConstructor !== "function") {
       showToast("Text-to-speech is not supported in this browser.");
       return;
     }
-    const synthesis = window.speechSynthesis;
     const requestId = ++speechRequestId.current;
     synthesis.cancel();
     setSpeaking(true);
     try {
       const responseLanguage = detectSpeechLanguage(text);
-      const voices = await loadSpeechVoices(synthesis);
+      let voices;
+      try {
+        voices = await loadSpeechVoices(synthesis);
+      } catch {
+        if (requestId !== speechRequestId.current) return;
+        if (responseLanguage !== "en-IN") {
+          setSpeaking(false);
+          showToast(speechVoiceUnavailableMessage(responseLanguage));
+          return;
+        }
+        voices = [];
+      }
       if (requestId !== speechRequestId.current) return;
       const utterance = createLocalizedUtterance(
         text,
         responseLanguage,
         voices,
-        SpeechSynthesisUtterance
+        UtteranceConstructor
       );
       if (!utterance) {
         setSpeaking(false);
@@ -191,14 +203,18 @@ function StudentWorkspace({ student, onLogout }) {
       utterance.onend = () => {
         if (requestId === speechRequestId.current) setSpeaking(false);
       };
-      utterance.onerror = () => {
-        if (requestId === speechRequestId.current) setSpeaking(false);
+      utterance.onerror = (event) => {
+        if (requestId !== speechRequestId.current) return;
+        setSpeaking(false);
+        if (event.error !== "canceled" && event.error !== "interrupted") {
+          showToast("Speech playback failed. Check your browser and device speech settings and try again.");
+        }
       };
       synthesis.speak(utterance);
     } catch {
       if (requestId === speechRequestId.current) {
         setSpeaking(false);
-        showToast("Couldn't load speech voices. Please try again.");
+        showToast("Speech playback failed to start. Check your browser and device speech settings and try again.");
       }
     }
   }

@@ -37,10 +37,10 @@ export function selectSpeechVoice(voices, locale) {
 
 export function createLocalizedUtterance(text, locale, voices, UtteranceConstructor) {
   const voice = selectSpeechVoice(voices, locale);
-  if (!voice) return null;
+  if (!voice && locale !== "en-IN") return null;
   const utterance = new UtteranceConstructor(text);
-  utterance.lang = voice.lang || locale;
-  utterance.voice = voice;
+  utterance.lang = locale;
+  if (voice) utterance.voice = voice;
   return utterance;
 }
 
@@ -49,39 +49,64 @@ export function speechVoiceUnavailableMessage(locale) {
   return `No ${languageName} speech voice is available in this browser or device. Enable a ${languageName} voice in your speech settings and try again.`;
 }
 
-export function loadSpeechVoices(synthesis, timeoutMs = 1500) {
+export function loadSpeechVoices(synthesis, timeoutMs = 3000) {
   const currentVoices = synthesis.getVoices();
   if (currentVoices.length) return Promise.resolve(currentVoices);
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     let timeout;
     let previousHandler;
+    let installedHandler;
+    let usingEventListener = false;
+    let settled = false;
     const cleanup = () => {
       clearTimeout(timeout);
-      synthesis.removeEventListener?.("voiceschanged", onVoicesChanged);
-      if (!synthesis.removeEventListener && synthesis.onvoiceschanged !== previousHandler) {
+      if (usingEventListener) {
+        synthesis.removeEventListener("voiceschanged", onVoicesChanged);
+      } else if (synthesis.onvoiceschanged === installedHandler) {
         synthesis.onvoiceschanged = previousHandler;
       }
     };
     const finish = (voices) => {
+      if (settled) return;
+      settled = true;
       cleanup();
       resolve(voices);
     };
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
     const onVoicesChanged = () => {
-      const voices = synthesis.getVoices();
-      if (voices.length) finish(voices);
+      try {
+        const voices = synthesis.getVoices();
+        if (voices.length) finish(voices);
+      } catch (error) {
+        fail(error);
+      }
     };
 
-    if (synthesis.addEventListener) {
+    timeout = setTimeout(() => {
+      try {
+        finish(synthesis.getVoices());
+      } catch (error) {
+        fail(error);
+      }
+    }, timeoutMs);
+    usingEventListener = typeof synthesis.addEventListener === "function"
+      && typeof synthesis.removeEventListener === "function";
+    if (usingEventListener) {
       synthesis.addEventListener("voiceschanged", onVoicesChanged);
     } else {
       previousHandler = synthesis.onvoiceschanged;
-      synthesis.onvoiceschanged = (event) => {
+      installedHandler = (event) => {
         previousHandler?.call(synthesis, event);
         onVoicesChanged();
       };
+      synthesis.onvoiceschanged = installedHandler;
     }
-    timeout = setTimeout(() => finish(synthesis.getVoices()), timeoutMs);
     onVoicesChanged();
   });
 }
