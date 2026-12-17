@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   createLocalizedUtterance,
   detectSpeechLanguage,
@@ -447,7 +449,15 @@ function StudentWorkspace({ student, onLogout }) {
                         {message.role === "assistant" && <div className="message-avatar"><Sparkles size={15} /></div>}
                         <div className="message-content">
                           {message.role === "assistant" && message.title && <strong className="answer-title">{message.title}</strong>}
-                          <div className="message-bubble">{message.text}</div>
+                          <div className="message-bubble">
+                            {message.role === "assistant" ? (
+                              <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                {message.text || ""}
+                              </ReactMarkdown>
+                            ) : (
+                              message.text
+                            )}
+                          </div>
                           {message.tip && <div className="learning-tip"><Lightbulb size={15} /><span>{message.tip}</span></div>}
                           {message.role === "assistant" && message.text && <button className="listen-button" onClick={() => speaking ? stopSpeaking() : speak(message.text)}>{speaking ? <VolumeX size={14} /> : <Volume2 size={14} />}{speaking ? "Stop audio" : "Listen to answer"}</button>}
                         </div>
